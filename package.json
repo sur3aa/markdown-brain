@@ -1,0 +1,11 @@
+{
+  "name": "markdown-brain",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Search, file, check and back up a folder of Markdown notes from the command line.",
+  "type": "module",
+  "bin": { "brain": "brain.mjs" },
+  "scripts": { "test": "node --test" },
+  "engines": { "node": ">=20" },
+  "license": "MIT"
+}
