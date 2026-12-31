@@ -1,5 +1,7 @@
 # Markdown Brain
 
+![A search for printer lights up two notes out of twelve](assets/hero.svg)
+
 [![tests](https://github.com/sur3aa/markdown-brain/actions/workflows/tests.yml/badge.svg)](https://github.com/sur3aa/markdown-brain/actions/workflows/tests.yml)
 
 A command-line tool that searches, files, checks and backs up a folder of Markdown notes, such as an Obsidian vault. It is one Node.js file with no dependencies, and it never uses the network.
