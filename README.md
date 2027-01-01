@@ -22,7 +22,7 @@ node brain.mjs check
 
 | Command | Result |
 | --- | --- |
-| `search <words>` | Finds notes, with title matches first |
+| `search <words>` | Finds notes, with title matches first. Works in English and Arabic |
 | `capture <text>` | Saves a quick note to the inbox |
 | `inbox` and `file` | Suggests a folder for each inbox note, then files it |
 | `check` | Lists broken links, likely duplicates, stale notes and possible passwords |
@@ -41,6 +41,8 @@ Run `node brain.mjs help` for the full list. `new` uses the files in `90 - Templ
 
 Backups go to `Markdown Brain Backups` in your home folder unless you set `BRAIN_BACKUP_DIR`.
 
+[Design notes](docs/design.md) explain how filing, backups and the password check work, and where they fall short.
+
 ## Tests
 
 ```bash
@@ -49,4 +51,4 @@ npm test
 
 ## Credits
 
-Made by Malik Nakoa for his own notes. MIT licence.
+Made by Malik Nakoa. MIT licence.

@@ -1,6 +1,6 @@
 {
   "name": "markdown-brain",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "description": "Search, file, check and back up a folder of Markdown notes from the command line.",
   "type": "module",

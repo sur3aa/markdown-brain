@@ -157,21 +157,23 @@ export function sync() {
 }
 
 // ---------- search ----------
-const words = s => s.toLowerCase().normalize('NFKD').match(/[\p{L}\p{N}]{2,}/gu) || [];
+// Takes accents and Arabic marks off, so café and cafe, or أحمد and احمد, are the same word.
+const fold = s => s.toLowerCase().normalize('NFKD').replace(/\p{M}/gu, '');
+const words = s => fold(s).match(/[\p{L}\p{N}]{2,}/gu) || [];
 export function search(q, { project, limit = 8 } = {}) {
   const terms = [...new Set(words(q))];
   if (!terms.length) return [];
   const pre = project ? findProject(project).folder + '/' : '';
   return notes().filter(n => n.rel.startsWith(pre)).map(n => {
-    const title = (n.name + ' ' + list(n.fm.aliases).join(' ') + ' ' + list(n.fm.tags).join(' ')).toLowerCase(), body = n.body.toLowerCase();
-    const heads = (n.body.match(/^#+ .*/gm) || []).join(' ').toLowerCase();
+    const title = fold(n.name + ' ' + list(n.fm.aliases).join(' ') + ' ' + list(n.fm.tags).join(' ')), body = fold(n.body);
+    const heads = fold((n.body.match(/^#+ .*/gm) || []).join(' '));
     let score = 0, hit = 0;
     for (const t of terms) {
       const c = body.split(t).length - 1;
       const s = (title.includes(t) ? 10 : 0) + (heads.includes(t) ? 4 : 0) + Math.min(c, 5);
       if (s) hit++; score += s;
     }
-    const line = n.body.split('\n').find(l => terms.some(t => l.toLowerCase().includes(t)) && !l.startsWith('#')) || '';
+    const line = n.body.split('\n').find(l => terms.some(t => fold(l).includes(t)) && !l.startsWith('#')) || '';
     return { rel: n.rel, score: score * (hit / terms.length) * (n.fm.generated === 'true' ? 0.5 : 1), snippet: clip(line.trim(), 160) };
   }).filter(r => r.score > 0).sort((a, b) => b.score - a.score || a.rel.localeCompare(b.rel)).slice(0, limit);
 }

@@ -60,3 +60,8 @@ test('old backups thin out but one a month is kept', () => {
   const keep = b.keepers(['2026-01-05 010000', '2026-01-20 010000', '2026-06-29 010000', '2026-06-30 010000'], new Date('2026-07-01T12:00:00'));
   assert.deepEqual([...keep].sort(), ['2026-01-20 010000', '2026-06-29 010000', '2026-06-30 010000']);
 });
+
+test('search finds accents and Arabic however they are typed', () => {
+  b.capture('Meeting at the café about أحمد and his printer');
+  for (const q of ['café', 'cafe', 'CAFÉ', 'cafe\u0301', 'أحمد', 'احمد', 'أَحْمَد']) assert.ok(b.search(q).length, `nothing found for ${q}`);
+});
