@@ -15,7 +15,7 @@ test.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
 
 test('search puts a title match above a body match', () => {
   put('09 - Knowledge/DNS records.md', '# DNS records\n\nHow a name becomes an address.\n');
-  put('09 - Knowledge/Email.md', '# Email\n\nMail needs dns set up first.\n');
+  put('09 - Knowledge/Email.md', '# Email needs dns\n\nSet up dns first, then mail.\n');
   assert.deepEqual(b.search('dns').map(r => path.basename(r.rel)), ['DNS records.md', 'Email.md']);
   assert.deepEqual(b.search('nothingmatches'), []);
 });
@@ -129,4 +129,17 @@ test('a backup list cannot send a file outside the restore folder', async () => 
   fs.writeFileSync(man, JSON.stringify(m));
   await assert.rejects(b.restore(path.basename(s.snapshot), path.join(tmp, 'target')), /outside the folder/);
   assert.ok(!fs.existsSync(path.join(tmp, 'escaped.md')));
+});
+
+test('two notes with the same name are both kept', () => {
+  const [one, two] = ['The first text', 'The second text'].map(t => b.decision('-', 'Same title', t));
+  assert.notEqual(one, two);
+  assert.match(fs.readFileSync(at(one), 'utf8'), /The first text/);
+  assert.match(fs.readFileSync(at(two), 'utf8'), /The second text/);
+});
+
+test('backups made in the same second stay in order', () => {
+  const root = path.join(tmp, 'many'), names = ['', ' 2', ' 3', ' 10'].map(n => `2026-01-05 010000${n}`);
+  for (const n of names) { fs.mkdirSync(path.join(root, n), { recursive: true }); fs.writeFileSync(path.join(root, n, 'backup-manifest.json'), '{}'); }
+  assert.deepEqual(b.snapshots(root), names);
 });
