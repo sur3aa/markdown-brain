@@ -37,7 +37,7 @@ Run `node brain.mjs help` for the full list. `new` uses the files in `90 - Templ
 - Filing an inbox note keeps an exact copy of the original.
 - Text that looks like a password or key is refused. This is pattern matching, so it can miss some.
 - A restore never writes over the live notes.
-- Old backups are thinned out: everything for 14 days, then one a week for 12 weeks, then one a month. Thinning stops if many notes have suddenly disappeared.
+- Old backups are thinned out: everything for 14 days, then one a week for 12 weeks, then one a month. If many notes have suddenly disappeared, nothing is thinned out until they are back, or until you say you meant it with `backup --accept`.
 
 Backups go to `Markdown Brain Backups` in your home folder unless you set `BRAIN_BACKUP_DIR`.
 
@@ -47,7 +47,10 @@ Backups go to `Markdown Brain Backups` in your home folder unless you set `BRAIN
 
 ```bash
 npm test
+node tools/break-it.mjs
 ```
+
+The second command puts 20 faults into the tool, one at a time, and checks that the tests notice each one. Both run on Windows and Linux with every push.
 
 ## Credits
 

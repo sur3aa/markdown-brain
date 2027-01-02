@@ -213,9 +213,10 @@ export function inbox() {
 export function file(src, destFolder, { title, body, type = 'note', tags = [], links = [] } = {}) {
   const s = path.resolve(VAULT, src), d = path.resolve(VAULT, destFolder);
   for (const x of [s, d]) if (!x.startsWith(VAULT + path.sep)) fail('Path is outside the vault.');
+  if (rel(d).split('/').some(x => SKIP.has(x) || x.startsWith('.'))) fail('Not filed: search never looks in a hidden folder, so the note would seem to vanish.');
   if (!rel(s).startsWith(INBOX + '/') || !fs.existsSync(s)) fail(`Not an inbox note: ${src}`);
-  const raw = fs.readFileSync(s, 'utf8'), { fm, body: old } = parse(read(s));
-  if (body) noSecrets(body);
+  const raw = fs.readFileSync(s), { fm, body: old } = parse(read(s)); // raw is the exact bytes, whatever they are
+  noSecrets([title, body || old, ...tags, ...links].filter(Boolean).join('\n'));
   const orig = writeNew(`${ORIGINALS}/${path.basename(s)}`, raw), oname = path.basename(orig, '.md');
   const name = safeName(title || path.basename(s, '.md').replace(/^\d{4}-\d\d-\d\d \d{6} /, ''));
   const text = `---\ntype: ${type}\ncreated: ${fm.created || day()}\nupdated: ${day()}\ntags: [${tags.join(', ')}]\n---\n\n# ${name}\n\n${(body || old).trim()}\n\n${links.length ? `Related: ${links.map(l => `[[${l}]]`).join(', ')}\n\n` : ''}Original capture: [[${oname}]]\n`;
@@ -270,6 +271,7 @@ export function create(kind, title) {
   }
   const K = { idea: ['Idea', '10 - Ideas'], meeting: ['Meeting', '12 - Meetings'], decision: ['Decision', '16 - Decisions'], person: ['Person', '11 - People and Contacts'], book: ['Book', '08 - Learning'], learning: ['Learning', '08 - Learning'], research: ['Research', '09 - Knowledge'], technical: ['Technical Documentation', '14 - Reference'], task: ['Task', '01 - Inbox'] }[kind] || fail(`Unknown kind "${kind}".`);
   if (!title) fail('A title is needed.');
+  noSecrets(title);
   const n = safeName(title), r = writeNew(`${K[1]}/${kind === 'decision' || kind === 'meeting' ? day() + ' ' : ''}${n}.md`, render(K[0], n));
   audit('create', r); return r;
 }
@@ -295,7 +297,7 @@ export function handoff(project, text) {
   audit('handoff', r); return r;
 }
 export function decision(project, title, text) {
-  noSecrets(text);
+  noSecrets(`${title}\n${text}`);
   const pr = project && project !== '-' ? findProject(project) : null, n = safeName(title);
   const r = writeNew(`${pr ? pr.folder + '/Decisions' : '16 - Decisions'}/${day()} ${n}.md`, `---\ntype: decision\nstatus: accepted\n${pr ? `project: "[[${pr.name}]]"\n` : ''}created: ${day()}\n---\n\n# ${n}\n\n${text.trim()}\n\nPart of [[${pr ? pr.name : 'Decisions Index'}]].\n`);
   audit('decision', r); return r;
@@ -310,18 +312,29 @@ export const backupRoot = () => {
   return path.join(os.homedir(), 'Markdown Brain Backups');
 };
 const MAN = 'backup-manifest.json', NAME = /^\d{4}-\d\d-\d\d \d{6}( \d+)?$/;
-const snapshots = root => fs.existsSync(root) ? fs.readdirSync(root).filter(n => NAME.test(n) && fs.existsSync(path.join(root, n, MAN))).sort() : [];
+const oldestFirst = names => [...names].sort((a, b) => a.localeCompare(b, 'en', { numeric: true })); // "... 10" comes after "... 2"
+export const snapshots = root => fs.existsSync(root) ? oldestFirst(fs.readdirSync(root).filter(n => NAME.test(n) && fs.existsSync(path.join(root, n, MAN)))) : [];
 const backupFiles = () => { // the .obsidian settings are included; workspace state and caches are not
   const out = walk(), o = abs('.obsidian');
   const w = d => { for (const e of fs.readdirSync(d, { withFileTypes: true })) { const p = path.join(d, e.name); if (e.isSymbolicLink()) continue; if (e.isDirectory()) { if (!['cache', '.cache'].includes(e.name)) w(p); } else if (!/^workspace.*\.json$/.test(e.name)) out.push(p); } };
   if (fs.existsSync(o)) w(o); return out;
 };
-export async function backup() {
+const manifest = (root, name) => JSON.parse(fs.readFileSync(path.join(root, name, MAN), 'utf8'));
+// Notes that were in the last normal backup and whose text is now nowhere in the vault. A moved note isn't lost.
+// Comparing with the last backup instead would only work once: by the second night, the loss looks normal.
+function lost(root, all, files) {
+  const good = [...all].reverse().map(n => manifest(root, n)).find(m => !m.notesLost)?.files || {};
+  const now = new Set(Object.values(files)), had = Object.keys(good).filter(f => f.endsWith('.md') && !f.startsWith(INBOX + '/'));
+  const gone = had.filter(f => !files[f] && !now.has(good[f]));
+  return gone.length >= 5 && gone.length > had.length * 0.2 ? gone.length : 0;
+}
+// accept: the missing notes were deleted on purpose, so treat the vault as it is now as normal.
+export async function backup({ accept = false } = {}) {
   const root = backupRoot();
   if ((root + path.sep).startsWith(VAULT + path.sep)) fail('The backup folder must be outside the vault.');
   fs.mkdirSync(root, { recursive: true });
-  const prev = snapshots(root).pop(), pm = prev ? JSON.parse(fs.readFileSync(path.join(root, prev, MAN), 'utf8')).files : {};
-  let name = stamp(); for (let i = 2; fs.existsSync(path.join(root, name)); i++) name = `${stamp()} ${i}`;
+  const before = snapshots(root), prev = before.at(-1), pm = prev ? manifest(root, prev).files : {};
+  const second = stamp(); let name = second; for (let i = 2; fs.existsSync(path.join(root, name)); i++) name = `${second} ${i}`;
   const tmp = path.join(root, `incomplete ${name}`), files = {}; let copied = 0, reused = 0;
   fs.mkdirSync(tmp);
   for (const p of backupFiles()) {
@@ -333,19 +346,19 @@ export async function backup() {
     if (!done) { fs.copyFileSync(p, dst); if (await hash(dst) !== h) fail(`Copy did not match: ${r} (the file may have changed during the backup; run it again)`); copied++; }
     files[r] = h;
   }
-  fs.writeFileSync(path.join(tmp, MAN), JSON.stringify({ tool: 'markdown-brain', vault: VAULT, created: new Date().toISOString(), files }, null, 1));
+  const gone = accept ? 0 : lost(root, before, files);
+  fs.writeFileSync(path.join(tmp, MAN), JSON.stringify({ tool: 'markdown-brain', vault: VAULT, created: new Date().toISOString(), ...(gone && { notesLost: gone }), files }, null, 1));
   fs.renameSync(tmp, path.join(root, name));
-  const gone = Object.keys(pm).filter(f => !files[f] && f.endsWith('.md') && !f.startsWith(INBOX));
-  const warn = prev && gone.length > 20 && gone.length > Object.keys(pm).length * 0.2;
   // Old versions are only thinned when the vault looks normal, so a mass deletion can't age out the good copies.
-  const removed = warn ? [] : prune(root);
-  audit('backup', `${name}: ${Object.keys(files).length} files, ${copied} copied, ${reused} unchanged, ${removed.length} old versions thinned${warn ? `; WARNING ${gone.length} notes disappeared since the last backup` : ''}`);
-  return { snapshot: path.join(root, name), files: Object.keys(files).length, copied, reused, removed, warning: warn ? `${gone.length} notes disappeared since the last backup` : null };
+  const removed = gone ? [] : prune(root);
+  const warning = gone ? `${gone} notes disappeared since the last normal backup. Old backups are being kept. If you meant to delete them, run: backup --accept` : null;
+  audit('backup', `${name}: ${Object.keys(files).length} files, ${copied} copied, ${reused} unchanged, ${removed.length} old versions thinned${gone ? `; WARNING ${gone} notes disappeared since the last normal backup` : ''}`);
+  return { snapshot: path.join(root, name), files: Object.keys(files).length, copied, reused, removed, warning };
 }
 // Keeps everything from 14 days, one a week for 12 weeks, one a month for ever.
 export function keepers(names, now = new Date()) {
   const keep = new Set(), wk = new Set(), mo = new Set();
-  for (const n of [...names].sort().reverse()) {
+  for (const n of oldestFirst(names).reverse()) {
     const d = new Date(n.slice(0, 10) + 'T12:00:00'), age = (now - d) / 864e5, w = isoWeek(d), m = n.slice(0, 7);
     if (age <= 14) keep.add(n);
     if (age <= 84 && !wk.has(w)) { keep.add(n); wk.add(w); }
@@ -369,7 +382,7 @@ export async function restore(which, dest) {
   const d = path.resolve(dest); if (fs.existsSync(d) && fs.readdirSync(d).length) fail('The restore folder must be empty. Nothing is ever restored over your live vault.');
   const v = await verify(which === 'latest' ? undefined : which); if (!v.ok) fail(`That backup is damaged: ${v.problems.slice(0, 3).join('; ')}`);
   const src = path.join(backupRoot(), v.snapshot), m = JSON.parse(fs.readFileSync(path.join(src, MAN), 'utf8')); let n = 0;
-  for (const [f, h] of Object.entries(m.files)) { const p = path.join(d, ...f.split('/')); fs.mkdirSync(path.dirname(p), { recursive: true }); fs.copyFileSync(path.join(src, ...f.split('/')), p); if (await hash(p) !== h) fail(`Restored file did not match: ${f}`); n++; }
+  for (const [f, h] of Object.entries(m.files)) { const p = path.resolve(d, ...f.split('/')); if (!p.startsWith(d + path.sep)) fail(`Not restored: the backup's list puts a file outside the folder: ${f}`); fs.mkdirSync(path.dirname(p), { recursive: true }); fs.copyFileSync(path.join(src, ...f.split('/')), p); if (await hash(p) !== h) fail(`Restored file did not match: ${f}`); n++; }
   return { restored: n, from: v.snapshot, to: d };
 }
 
@@ -404,10 +417,11 @@ const HELP = `Markdown Brain commands (node brain.mjs <command>)
   register <name> [folder ...]     add a project
   new <daily|weekly|monthly|idea|meeting|decision|person|book|learning|research|technical|task> [title]
   check                            broken links, duplicates, stale and unlinked notes, possible secrets
-  backup | verify [version] | restore <version or latest> <empty folder>`;
+  backup [--accept] | verify [version] | restore <version or latest> <empty folder>
+                                   --accept: many notes are missing because you deleted them`;
 async function main(argv) {
   const [cmd, ...r] = argv, o = {}, a = [];
-  for (let i = 0; i < r.length; i++) /^--[a-z]+$/.test(r[i]) ? (o[r[i].slice(2)] = r[++i]) : a.push(r[i]);
+  for (let i = 0; i < r.length; i++) r[i] === '--accept' ? (o.accept = true) : /^--[a-z]+$/.test(r[i]) ? (o[r[i].slice(2)] = r[++i]) : a.push(r[i]);
   const csv = s => (s || '').split(',').map(x => x.trim()).filter(Boolean), show = x => console.log(typeof x === 'string' ? x : JSON.stringify(x, null, 2));
   switch (cmd) {
     case 'hook': return hook(a[0]);
@@ -425,7 +439,7 @@ async function main(argv) {
     case 'backup': {
       // The nightly run also brings the vault up to date first. A problem here never stops the backup.
       try { sync(); } catch (e) { audit('sync problem', e.message); }
-      const b = await backup(), v = await verify(path.basename(b.snapshot)); if (!v.ok) process.exitCode = 1; return show({ ...b, verified: v.ok }); }
+      const b = await backup({ accept: o.accept }), v = await verify(path.basename(b.snapshot)); if (!v.ok) process.exitCode = 1; return show({ ...b, verified: v.ok }); }
     case 'verify': { const v = await verify(a[0]); if (!v.ok) process.exitCode = 1; return show(v); }
     case 'restore': return show(await restore(a[0], a[1]));
     default: return show(HELP);
